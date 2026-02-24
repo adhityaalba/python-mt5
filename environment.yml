@@ -1,0 +1,15 @@
+name: mt5-trading
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.10
+  - pandas
+  - numpy
+  - python-dotenv
+  - pip
+  - pip:
+    # MetaTrader5 is Windows-only. For Mac, you'll need to use a Windows VPS 
+    # or use a bridge like mt5linux (requires complex setup).
+    # - MetaTrader5
+    - pytz
