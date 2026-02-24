@@ -1,4 +1,4 @@
-import MetaTrader5 as mt5
+# Using mt5 from connector instance
 from .base import BaseStrategy
 
 class GridStrategy(BaseStrategy):

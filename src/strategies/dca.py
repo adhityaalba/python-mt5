@@ -1,4 +1,4 @@
-import MetaTrader5 as mt5
+# Using mt5 from connector instance instead of direct import to avoid NoneType issues
 from .base import BaseStrategy
 
 class DCAStrategy(BaseStrategy):
@@ -19,13 +19,13 @@ class DCAStrategy(BaseStrategy):
         # 2. If no positions, open the first one.
         # 3. If positions exist, check if price dropped enough to add another "layer".
         
-        positions = mt5.positions_get(symbol=symbol)
+        positions = self.connector.mt5.positions_get(symbol=symbol)
         if not positions:
             self.log(f"No positions found for {symbol}. Opening first DCA order.")
             if not self.config.DRY_RUN:
                 self.connector.place_order(
                     symbol=symbol,
-                    order_type=mt5.ORDER_TYPE_BUY,
+                    order_type=self.connector.mt5.ORDER_TYPE_BUY,
                     lot=self.config.DCA_SETTINGS["lot_size"],
                     comment="DCA First Order"
                 )

@@ -14,6 +14,12 @@ def main():
         return
 
     # Initialize strategies
+    if config.BACKTEST_MODE:
+        from src.backtester import Backtester
+        backtester = Backtester(connector, config)
+        backtester.run()
+        return
+
     dca = DCAStrategy(connector, config, "DCA_XAUUSD")
     grid = GridStrategy(connector, config, "Grid_XAUUSD")
 

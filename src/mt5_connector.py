@@ -1,28 +1,59 @@
 try:
-    import MetaTrader5 as mt5
-    MT5_AVAILABLE = True
+    from mt5linux import MetaTrader5
+    MT5_LINUX_AVAILABLE = True
 except ImportError:
-    mt5 = None
-    MT5_AVAILABLE = False
+    MT5_LINUX_AVAILABLE = False
+
+try:
+    import MetaTrader5 as native_mt5
+    MT5_NATIVE_AVAILABLE = True
+except ImportError:
+    native_mt5 = None
+    MT5_NATIVE_AVAILABLE = False
+
 import logging
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
+
+# Global mt5 variable that will be populated after connection
+mt5 = None
 
 class MT5Connector:
     def __init__(self, login, password, server):
         self.login = login
         self.password = password
         self.server = server
+        self.mt5 = None
 
     def connect(self):
-        if not MT5_AVAILABLE:
-            logger.error("MetaTrader5 library is NOT available on this OS (Windows only).")
-            logger.info("Bot will continue in limited mode (DRY_RUN logic only).")
-            return False
-
-        if not mt5.initialize():
-            logger.error(f"initialize() failed, error code = {mt5.last_error()}")
+        global mt5
+        
+        # Try mt5linux first (for Linux)
+        if MT5_LINUX_AVAILABLE:
+            try:
+                logger.info("Connecting via mt5linux...")
+                self.mt5 = MetaTrader5()
+                mt5 = self.mt5 # Update global reference for strategies
+                if not self.mt5.initialize():
+                    logger.error(f"mt5linux initialize() failed.")
+                    return False
+            except Exception as e:
+                logger.error(f"Could not connect to mt5linux bridge: {e}")
+                logger.info("Make sure the MT5 bridge server is running in Wine.")
+                return False
+        
+        # Fallback to native MetaTrader5 (for Windows)
+        elif MT5_NATIVE_AVAILABLE:
+            logger.info("Connecting via native MetaTrader5...")
+            self.mt5 = native_mt5
+            mt5 = self.mt5
+            if not self.mt5.initialize():
+                logger.error(f"native initialize() failed, error code = {self.mt5.last_error()}")
+                return False
+        
+        else:
+            logger.error("No MetaTrader5 library available.")
             return False
 
         authorized = mt5.login(self.login, password=self.password, server=self.server)
@@ -35,12 +66,12 @@ class MT5Connector:
             return False
 
     def shutdown(self):
-        if MT5_AVAILABLE:
+        if mt5:
             mt5.shutdown()
         logger.info("MT5 connection closed.")
 
     def get_symbol_info(self, symbol):
-        if not MT5_AVAILABLE:
+        if not mt5:
             return None
         info = mt5.symbol_info(symbol)
         if info is None:
@@ -48,8 +79,7 @@ class MT5Connector:
         return info
 
     def get_tick(self, symbol):
-        if not MT5_AVAILABLE:
-            # Return a dummy tick for testing on Mac if needed, or None
+        if not mt5:
             return None
         tick = mt5.symbol_info_tick(symbol)
         if tick is None:
@@ -57,9 +87,10 @@ class MT5Connector:
         return tick
 
     def place_order(self, symbol, order_type, lot, price=None, sl=None, tp=None, comment=""):
-        # Basic order placement logic
-        # order_type: mt5.ORDER_TYPE_BUY, mt5.ORDER_TYPE_SELL, etc.
-        
+        if not mt5:
+            logger.error("Cannot place order: MT5 not connected.")
+            return None
+
         request = {
             "action": mt5.TRADE_ACTION_DEAL,
             "symbol": symbol,
@@ -68,7 +99,7 @@ class MT5Connector:
             "magic": 123456,
             "comment": comment,
             "type_time": mt5.ORDER_TIME_GTC,
-            "type_filling": mt5.ORDER_FILLING_IOC, # Exness often uses IOC or FOK
+            "type_filling": mt5.ORDER_FILLING_IOC,
         }
         
         if price:
@@ -79,14 +110,19 @@ class MT5Connector:
             request["tp"] = tp
 
         # Handle Market Execution
+        tick = mt5.symbol_info_tick(symbol)
+        if not tick:
+            logger.error(f"Could not get tick for {symbol} to place order.")
+            return None
+
         if order_type == mt5.ORDER_TYPE_BUY:
-            request["price"] = mt5.symbol_info_tick(symbol).ask
+            request["price"] = tick.ask
         elif order_type == mt5.ORDER_TYPE_SELL:
-            request["price"] = mt5.symbol_info_tick(symbol).bid
+            request["price"] = tick.bid
 
         result = mt5.order_send(request)
-        if result.retcode != mt5.TRADE_RETCODE_DONE:
-            logger.error(f"Order failed, retcode={result.retcode}")
+        if not result or result.retcode != mt5.TRADE_RETCODE_DONE:
+            logger.error(f"Order failed, result={result}")
             return None
         
         logger.info(f"Order placed successfully: {result}")
